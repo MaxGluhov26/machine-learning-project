@@ -8,7 +8,7 @@ Code: <code>airline_passenger_satisfaction.ipynb</code> (runs end to end in abou
 
 ## 1. Problem and data
 
-Satisfaction drives loyalty and word of mouth, and therefore an airline's competitiveness. Earlier studies explain it with quantitative surveys, statistical models and text mining of reviews. **Research question:** which passenger, flight and service attributes influence satisfaction, and can they predict the binary target `satisfaction` for new passengers?
+Satisfaction drives loyalty and word of mouth, and therefore an airline's competitiveness. Earlier studies explain it with quantitative surveys comparing low-cost and full-service airlines (Kos Koklic et al., 2017), statistical models linking personality, trust and service quality to satisfaction and loyalty (Leon & Dixon, 2023) and text mining of passenger reviews (Sezgen et al., 2019). **Research question:** which passenger, flight and service attributes influence satisfaction, and can they predict the binary target `satisfaction` for new passengers?
 
 The data is an airline passenger satisfaction survey supplied for the course: 9,000 labelled passengers (training) and 1,000 unlabelled passengers (test). It mixes **survey ratings** on a 0 to 5 scale (Wi-Fi, online booking, seat comfort, cleanliness, crew service and others), **operational data** (flight distance, departure and arrival delay) and **profile data** (gender, age, customer type, type of travel, class, which is ordinal: Eco < Eco Plus < Business). We do not have full information on where the data was collected, the target population or the sampling method. One column, `Plane colors`, has no plausible link to the experience.
 
@@ -24,6 +24,7 @@ Balance concerns the target; **sampling bias** concerns the features. We compare
 |---|---:|---:|---:|
 | Business travel | 69.6% | 19.8% | 3.5x |
 | Business class (known classes) | 41.5% | 3.9% | 10.6x |
+| Premium economy, Eco Plus (known classes) | 7.3% | 14.4% | 0.5x |
 | Economy (known classes) | 51.3% | 81.7% | 0.6x |
 
 The sample is biased towards business travellers and premium cabins, so satisfaction rates should not be read as airline-wide figures. The relationships between features and satisfaction can still be learned.
@@ -150,7 +151,17 @@ The combination was chosen on the training set with out-of-fold probabilities. T
 
 {{final_model|Figure 10. Final model: validation confusion matrix and ROC curves.}}
 
-The gain of the ensemble over the best single model (F1 0.879) is about 0.4 points, within the noise of 1,800 passengers, so its main benefit is stability. Permutation importance (the drop in validation F1 when one column is shuffled) shows what the final model relies on:
+On this single split the ensemble beats the best single model (F1 0.879) by only about 0.4 points. To check that against luck, we scored the tree, the MLP and their soft vote on 25 folds of the training set (5-fold, repeated 5 times, threshold 0.5):
+
+| Model | Mean F1 | Std. dev. | Lowest fold | Highest fold |
+|---|---:|---:|---:|---:|
+| Decision tree (tuned) | 0.870 | 0.009 | 0.850 | 0.889 |
+| MLP (tuned) | 0.878 | 0.009 | 0.862 | 0.896 |
+| Soft vote DT + MLP | 0.891 | 0.009 | 0.880 | 0.913 |
+
+The soft vote is ahead of the MLP in 24 of the 25 folds, by 1.3 points of F1 on average: a small but consistent gain. This is a stability check rather than a fresh test, since the folds reuse the data used for tuning.
+
+Permutation importance (the drop in validation F1 when one column is shuffled) shows what the final model relies on:
 
 {{final_importance|Figure 11. Permutation importance of the final model.}}
 
@@ -165,7 +176,7 @@ The gain of the ensemble over the best single model (F1 0.879) is about 0.4 poin
 
 **Recommendations.** Test an in-flight Wi-Fi upgrade on some routes first, since the data shows association and not cause. Target crew training and cleanliness checks where those ratings are low. For leisure travellers, test expectation management and tailored offers, since few are satisfied however they rate the service. Do not write off disloyal business travellers, whose satisfaction rises clearly with their ratings. Use the predicted probability after each flight to flag likely-dissatisfied passengers for follow-up.
 
-**Limitations and next steps.** The sample over-represents business travellers and premium cabins. 14.6% of classes and 30% of leg-room ratings had to be imputed, and results come from one 80/20 split and seed. Next steps: gradient-boosted trees, SHAP explanations, repeated cross-validation and business-cost-based threshold tuning.
+**Limitations and next steps.** The sample over-represents business travellers and premium cabins. 14.6% of classes and 30% of leg-room ratings had to be imputed, and the headline scores come from one 80/20 split and seed. Next steps: gradient-boosted trees, SHAP explanations, nested cross-validation and business-cost-based threshold tuning.
 
 ## References
 

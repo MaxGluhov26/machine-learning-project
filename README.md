@@ -32,7 +32,7 @@ The final model averages a decision tree and a small neural network. On 1,800 pa
 | F1 for "satisfied" (balances misses and false alarms) | 0.883 | 0.608 at best |
 | ROC-AUC (how well it ranks passengers; 0.5 is chance) | 0.963 | 0.5 |
 
-These are validation scores from my own split, not scores on the 1,000 unlabelled passengers. Data cleaning and imputation are fitted inside each cross-validation fold, and I chose the model combination and the 0.48 cut-off on out-of-fold predictions. The average beats the neural network alone by under half a point of F1, which is within the noise.
+These are validation scores from my own split, not scores on the 1,000 unlabelled passengers. Data cleaning and imputation are fitted inside each cross-validation fold, and I chose the model combination and the 0.48 cut-off on out-of-fold predictions. I also repeated 5-fold cross-validation five times on the training data: the average beat the neural network alone in 24 of 25 folds, by about 1.3 points of F1. That's a small but consistent gain.
 
 The data needed work first: 30% of leg-room ratings were missing, one rating was 999 on a 0 to 5 scale, and someone had typed a complaint about their desk job into the travel class field.
 
