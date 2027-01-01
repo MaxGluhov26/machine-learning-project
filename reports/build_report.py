@@ -1,8 +1,9 @@
-"""Build report.pdf from report.md. Figures come from the executed notebook and from ../images.
+"""Build report.pdf from report.md. Also copies the notebook's figures into ../images.
 
     pip install markdown playwright && playwright install chromium
     python build_report.py
 """
+import base64
 import json
 import os
 import re
@@ -12,21 +13,34 @@ import markdown
 from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
+IMAGES = HERE.parent / "images"
 NOTEBOOK = HERE.parent / "notebooks" / "airline_passenger_satisfaction.ipynb"
 
-# figure name -> a piece of code that identifies the notebook cell that draws it
+# figure file in ../images -> a piece of code that identifies the notebook cell that draws it
+# (three other images are saved by the notebook itself)
 FIGURES = {
+    "target": "target_share.plot",
     "distributions": "Continuous variables, full range",
+    "ratings": "valid_ratings = raw[RATINGS]",
+    "categories": 'for ax, col in zip(axes, ["Gender", "Customer Type"',
     "correlations": "Spearman correlation between numeric and ordinal features",
-    "hypotheses": "delay_bins = pd.cut",
+    "hypotheses": "delay_bins = pd.cut(raw",
+    "plane_colors": "pc = pd.crosstab",
+    "full_tree": "Unpruned decision tree",
     "tree_grid": "Decision tree grid search",
     "tree": "plot_tree(tree_model",
     "tree_importance": "top 12 feature importances",
+    "mlp_loss": "mlp_default = make_pipeline",
     "sweeps": "def sweep(",
+    "mlp_confusion": "Tuned MLP (validation)",
+    "nb_confusion": 'zip(axes, [("Gaussian NB", gnb)',
+    "kmeans_vs_labels": "Actual satisfaction, PCA projection",
     "k_scores": "best_k = int(",
+    "k_scatter": "K-Means clusters for K = 2 to 9",
+    "gmm": "Gaussian Mixture (K=",
+    "threshold": "by decision threshold",
     "final_model": "RocCurveDisplay.from_estimator",
 }
-SAVED = {"who_vs_ratings": "who_vs_ratings.png", "final_importance": "final_model_importance.png"}
 
 CSS = """
 body { font-family: 'DejaVu Serif', serif; font-size: 10pt; line-height: 1.5; color: #222; }
@@ -45,23 +59,20 @@ figcaption { font-size: 8.5pt; color: #56697c; }
 """
 
 
-def figure_sources():
+def export_figures():
     cells = json.loads(NOTEBOOK.read_text(encoding="utf-8"))["cells"]
-    found = {}
     for name, marker in FIGURES.items():
         cell = next(c for c in cells if c["cell_type"] == "code" and marker in "".join(c["source"]))
         png = next(o["data"]["image/png"] for o in cell["outputs"] if "image/png" in o.get("data", {}))
-        found[name] = "data:image/png;base64," + "".join(png).strip()
-    for name, filename in SAVED.items():
-        found[name] = (HERE.parent / "images" / filename).as_uri()
-    return found
+        (IMAGES / f"{name}.png").write_bytes(base64.b64decode("".join(png)))
 
 
 def main():
-    figures = figure_sources()
+    export_figures()
     text = (HERE / "report.md").read_text(encoding="utf-8")
-    text = re.sub(r"\{\{(\w+)\|(.*?)\}\}",
-                  lambda m: f'<figure><img src="{figures[m[1]]}"><figcaption>{m[2]}</figcaption></figure>', text)
+    # a picture on its own line becomes a figure, with its alt text as the caption
+    text = re.sub(r"^!\[(.*?)\]\((.*?)\)$", r'<figure><img src="\2"><figcaption>\1</figcaption></figure>',
+                  text, flags=re.M)
     html = f"<meta charset='utf-8'><style>{CSS}</style>" + markdown.markdown(text, extensions=["tables"])
     page_file = HERE / "_report.html"
     page_file.write_text(html, encoding="utf-8")
