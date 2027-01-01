@@ -32,7 +32,7 @@ FIGURES = {
     "tree_importance": "top 12 feature importances",
     "mlp_loss": "mlp_default = make_pipeline",
     "sweeps": "def sweep(",
-    "mlp_confusion": "Tuned MLP: validation confusion matrix",
+    "mlp_confusion": "Tuned MLP (validation)",
     "nb_confusion": 'zip(axes, [("Gaussian NB", gnb)',
     "kmeans_vs_labels": "Actual satisfaction, PCA projection",
     "k_scores": "best_k = int(",
