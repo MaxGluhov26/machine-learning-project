@@ -4,6 +4,8 @@
 Team of four, including Max Gluhov<br>
 Code: <code>airline_passenger_satisfaction.ipynb</code> (runs end to end in about two minutes)</p>
 
+This is the full walkthrough of the project, in English. The course submission (parts A and B, in Hebrew, tuned for accuracy) is in [`original_submission/`](../original_submission). **The work below is a revised version made after the course**: tuned for F1, with different data preparation and a new split, so its numbers differ from the submitted ones. [Section 7](#7-what-was-submitted-and-what-changed) puts the two side by side.
+
 > **Summary.** From a survey of 9,000 airline passengers we built a classifier that predicts whether a passenger is *satisfied* or *neutral / dissatisfied*. After a data-quality review we compared decision trees, neural networks and naive Bayes, and used clustering to describe passenger segments, tuning the classifiers for F1, the metric used to score the hidden test set. The final model, a soft-voting ensemble of a tuned decision tree and a tuned neural network, reaches **accuracy 0.898, F1 0.883 and ROC-AUC 0.963** on validation data. Satisfaction depends most on **who the passenger is** (purpose of travel and loyalty), then on **in-flight Wi-Fi** and cleanliness. Clustering finds six passenger segments whose satisfaction ranges from 11% to 87%.
 
 ## 1. Problem and data
@@ -12,9 +14,42 @@ Satisfaction drives loyalty and word of mouth, and therefore an airline's compet
 
 The data is an airline passenger satisfaction survey supplied for the course: 9,000 labelled passengers (training) and 1,000 unlabelled passengers (test). It mixes **survey ratings** on a 0 to 5 scale (Wi-Fi, online booking, seat comfort, cleanliness, crew service and others), **operational data** (flight distance, departure and arrival delay) and **profile data** (gender, age, customer type, type of travel, class, which is ordinal: Eco < Eco Plus < Business). We do not have full information on where the data was collected, the target population or the sampling method. One column, `Plane colors`, has no plausible link to the experience.
 
+| Variable | Meaning | Type |
+|---|---|---|
+| `satisfaction` | Satisfied, or neutral / dissatisfied (the target) | Binary |
+| `Gender` | Female or male | Binary |
+| `Customer Type` | Loyal or disloyal customer | Binary |
+| `Age` | Passenger age in years | Continuous |
+| `Type of Travel` | Business or personal trip | Binary |
+| `Class` | Eco, Eco Plus, Business (or Unknown) | Ordinal |
+| `Flight Distance` | Length of the flight | Continuous |
+| `Plane colors` | Number of colours on the aircraft | Discrete |
+| `Inflight wifi service` | Rating, 0 to 5 | Ordinal |
+| `Departure/Arrival time convenient` | Rating, 0 to 5 | Ordinal |
+| `Ease of Online booking` | Rating, 0 to 5 | Ordinal |
+| `Gate location` | Rating | Ordinal |
+| `Food and drink` | Rating, 0 to 5 | Ordinal |
+| `Seat comfort` | Rating | Ordinal |
+| `On-board service` | Rating | Ordinal |
+| `Leg room service` | Rating, 0 to 5 | Ordinal |
+| `Baggage handling` | Rating | Ordinal |
+| `Checkin service` | Rating | Ordinal |
+| `Inflight service` | Rating, 0 to 5 | Ordinal |
+| `Cleanliness` | Rating | Ordinal |
+| `Departure Delay in Minutes` | Delay at departure | Continuous |
+| `Arrival Delay in Minutes` | Delay at arrival | Continuous |
+
+### Prior probabilities
+
+![Share of each class of the target.](../images/target.png)
+
 The target is reasonably balanced (56.4% neutral / dissatisfied, 43.6% satisfied). Continuous variables are right-skewed: over half the flights leave on time, with a delay tail up to about 600 minutes.
 
-{{distributions|Figure 1. Continuous variables over their full range (delays on a log count axis).}}
+![Continuous variables over their full range (delays on a log count axis).](../images/distributions.png)
+
+![Survey ratings, 0 to 5.](../images/ratings.png)
+
+![Gender, customer type, type of travel and class. 82% are loyal customers and 70% travel on business.](../images/categories.png)
 
 ### Sampling bias
 
@@ -33,7 +68,7 @@ The sample is biased towards business travellers and premium cabins, so satisfac
 
 Most ratings are discrete, so a pair plot is unreadable. We used Spearman correlations for numeric and ordinal pairs and Cramer's V for categorical pairs.
 
-{{correlations|Figure 2. Spearman correlations between numeric and ordinal features.}}
+![Spearman correlations between numeric and ordinal features.](../images/correlations.png)
 
 1. Departure vs. arrival delay (Pearson 0.96, Spearman 0.73): near-duplicate information.
 2. Type of travel and class (Cramer's V 0.43, the strongest categorical link): 64% of business travellers with a known class fly business class, against 7% of personal travellers. We use this to impute unknown classes.
@@ -47,7 +82,7 @@ We expected but did not find relationships between age or flight distance and an
 
 Each domain hypothesis was tested formally: Mann-Whitney U for ratings and delay, chi-square for categorical variables (5% level).
 
-{{hypotheses|Figure 3. Seat comfort, in-flight service, departure delay and class against satisfaction.}}
+![Seat comfort, in-flight service, departure delay and class against satisfaction.](../images/hypotheses.png)
 
 | Hypothesis | Evidence | Verdict |
 |---|---|---|
@@ -57,11 +92,13 @@ Each domain hypothesis was tested formally: Mann-Whitney U for ratings and delay
 | Higher class, more satisfied | 68% satisfied in Business vs about 26% in Eco and Eco Plus | Strongly supported |
 | Plane colours irrelevant | Same share satisfied for 1, 2, 3 colours; chi-square p = 0.57 | Supported (drop) |
 
-### Who is flying vs. how they rate the flight
+![Satisfaction by number of plane colours: no difference, so the column is dropped.](../images/plane_colors.png)
+
+### Who is flying vs. how they rate the flight (added after the course)
 
 We gave each passenger the mean of their 12 service ratings and split passengers into four equal-sized groups by it. **Who the passenger is matters more than how they rated the flight:** even in the highest-rating group only 16% of personal travellers are satisfied, against 96% of loyal business travellers. Disloyal business travellers do respond to ratings (11% satisfied in the lowest group, 53% in the highest).
 
-{{who_vs_ratings|Figure 4. Share satisfied by average service rating and type of passenger.}}
+![Share satisfied by average service rating and type of passenger.](../images/who_vs_ratings.png)
 
 ## 2. Data quality and preparation
 
@@ -88,35 +125,62 @@ Data is scarce, so one bad value should not cost a whole passenger. Invalid valu
 
 ### 3.1 Decision tree
 
-A fully grown tree (685 leaves) reaches F1 = 1.0 on training but only 0.825 on validation: every training passenger is distinct, so it can memorise them all. We tuned `max_depth` (3 to 20), `min_samples_split` (2 to 20), `min_samples_leaf` (1 to 10) and the criterion (Gini or entropy) with a 192-combination, 5-fold grid search. The best setting is entropy, depth 7, leaf size 10 (CV F1 0.872).
+A fully grown tree (685 leaves) reaches F1 = 1.0 on training but only 0.825 on validation: every training passenger is distinct, so it can memorise them all. ![The first three levels of the unpruned tree.](../images/full_tree.png)
 
-{{tree_grid|Figure 5. Best CV F1 on training vs validation folds for each hyper-parameter value.}}
+We tuned `max_depth` (3 to 20), `min_samples_split` (2 to 20), `min_samples_leaf` (1 to 10) and the criterion (Gini or entropy) with a 192-combination, 5-fold grid search. The best setting is entropy, depth 7, leaf size 10 (CV F1 0.872).
+
+![Best CV F1 on training vs validation folds for each hyper-parameter value.](../images/tree_grid.png)
 
 Depth dominates: validation F1 stops improving after depth 7 while training F1 keeps rising, which is overfitting. The tuned tree reaches validation F1 0.864 (accuracy 0.884), 3.9 points above the unpruned tree.
 
-{{tree|Figure 6. First three levels of the tuned tree.}}
+![First three levels of the tuned tree.](../images/tree.png)
 
 The first split is business vs. personal travel: personal travellers are only about 10% satisfied. Business travellers split on loyalty (loyal 70% satisfied, disloyal 23%), then loyal ones on cleanliness. Wi-Fi is the next split for personal travellers.
 
-{{tree_importance|Figure 7. Tree feature importances (top 12).}}
+![Tree feature importances (top 12).](../images/tree_importance.png)
+
+**Following one passenger.** One validation passenger, traced through the tuned tree: business travel, loyal customer, cleanliness 3, in-flight service 4, baggage handling 4, on-board service 1, Wi-Fi 5. The leaf gives P(satisfied) = 0.67, so the tree predicts *satisfied*, which is correct.
 
 ### 3.2 Neural network (MLP)
 
 Inputs are z-scored on training data (not min-max, because delays have extreme outliers). The scikit-learn default (one hidden layer of 100 ReLU units, 200 epochs) did not converge and overfits: training F1 0.944 vs validation 0.871. We fixed the Adam solver, early stopping and a 300-epoch ceiling, and tuned the hidden layer sizes from (32) to (64, 64, 64), the L2 penalty alpha (1e-5 to 1e-1, log scale) and the activation (ReLU or tanh).
 
-{{sweeps|Figure 8. Width and depth sweeps (single runs).}}
+![Default network: training loss is still falling at the 200-epoch limit.](../images/mlp_loss.png)
+
+![Width and depth sweeps (single runs).](../images/sweeps.png)
 
 Width brings no systematic gain, and extra depth raises training F1 (0.89 to 0.92) without raising validation F1. A 25-candidate randomised search with 5-fold CV selected two layers (128, 64), tanh and alpha of about 0.06 (CV F1 0.876). Validation F1 rose to 0.879 (accuracy 0.896, AUC 0.961). The top eight candidates are within about half a point of one another, so capacity is not the bottleneck.
+
+The best of the 25 candidates:
+
+| Hidden layers | Activation | alpha | CV train F1 | CV validation F1 |
+|---|---|---:|---:|---:|
+| (128, 64) | tanh | 0.0587 | 0.903 | 0.876 |
+| (128, 64) | tanh | 0.0001 | 0.902 | 0.874 |
+| (128, 64) | tanh | 0.0105 | 0.901 | 0.874 |
+| (64, 64) | ReLU | 0.0007 | 0.905 | 0.873 |
+
+The selected network has 20 inputs, layers of 128 and 64 neurons, and one output. Early stopping ended training after 57 epochs.
+
+![Tuned network, validation confusion matrix.](../images/mlp_confusion.png)
 
 ### 3.3 Naive Bayes
 
 Wi-Fi and online-booking ratings are dependent even within each class (Cramer's V 0.37 to 0.55, p < 0.001), so the independence assumption is violated. Gaussian NB reaches F1 0.809 (accuracy 0.834); multinomial NB on min-max-scaled features is weaker (F1 0.635). Both are useful as fast, transparent baselines.
 
+![Both naive Bayes models, validation confusion matrices.](../images/nb_confusion.png)
+
+**One passenger's probabilities.** For a loyal business traveller with unknown class, Wi-Fi 4 and cleanliness 4, Gaussian NB gives P(satisfied) = 0.742 and P(neutral / dissatisfied) = 0.258. It predicts *satisfied*, and this time it is wrong.
+
 ## 4. Clustering: passenger segments
 
 K-Means with K = 2 on the standardised features agrees with the true label for 80.5% of passengers. To choose K we compared K = 2 to 9.
 
-{{k_scores|Figure 9. Inertia, Davies-Bouldin index and silhouette score by K.}}
+![Two clusters (left) against true satisfaction (right), on two principal components.](../images/kmeans_vs_labels.png)
+
+![K-Means for K = 2 to 9.](../images/k_scatter.png)
+
+![Inertia, Davies-Bouldin index and silhouette score by K.](../images/k_scores.png)
 
 Inertia has no sharp elbow, the Davies-Bouldin index is lowest at K = 6, and silhouette never exceeds 0.11, so segments are soft groupings. We use K = 6.
 
@@ -133,6 +197,8 @@ The first two segments suggest that good cabin and crew service can go a long wa
 
 A Gaussian mixture model scored worse than K-Means on both internal metrics (silhouette 0.021 vs 0.091; Davies-Bouldin 6.74 vs 2.41) and is harder to explain.
 
+![K-Means and the Gaussian mixture at K = 6.](../images/gmm.png)
+
 ## 5. Model comparison and final model
 
 | Validation set (n = 1,800) | Accuracy | Precision | Recall | F1 | AUC |
@@ -147,9 +213,9 @@ A Gaussian mixture model scored worse than K-Means on both internal metrics (sil
 | Multinomial NB | 0.704 | 0.689 | 0.589 | 0.635 | 0.767 |
 | **Final: soft vote DT + MLP, threshold 0.48** | **0.898** | **0.884** | **0.882** | **0.883** | **0.963** |
 
-The combination was chosen on the training set with out-of-fold probabilities. The DT + MLP soft vote had the best out-of-fold F1 (0.892, against 0.876 for the MLP and 0.873 for the tree); adding naive Bayes made it worse. The decision threshold (0.48, also chosen out-of-fold) moves validation F1 only from 0.880 to 0.883.
+The decision threshold (0.48, also chosen out-of-fold) moves validation F1 only from 0.880 to 0.883.
 
-{{final_model|Figure 10. Final model: validation confusion matrix and ROC curves.}}
+![Final model: validation confusion matrix and ROC curves.](../images/final_model.png)
 
 On this single split the ensemble beats the best single model (F1 0.879) by only about 0.4 points. To check that against luck, we scored the tree, the MLP and their soft vote on 25 folds of the training set (5-fold, repeated 5 times, threshold 0.5):
 
@@ -163,9 +229,26 @@ The soft vote is ahead of the MLP in 24 of the 25 folds, by 1.3 points of F1 on 
 
 Permutation importance (the drop in validation F1 when one column is shuffled) shows what the final model relies on:
 
-{{final_importance|Figure 11. Permutation importance of the final model.}}
+![Permutation importance of the final model.](../images/final_model_importance.png)
 
 **Test predictions.** The 1,000 test passengers receive the same preparation; no rows are dropped and order is preserved. The ensemble was refitted on all labelled passengers and predicts 43.5% satisfied, in line with the training rate (43.6%).
+
+### Which model was chosen, and why
+
+**The final model is a soft vote of the tuned decision tree and the tuned neural network, calling a passenger satisfied when the averaged probability is at least 0.48.** Every combination was compared on out-of-fold predictions from the training set, so the validation set played no part in the choice:
+
+| Candidate | Out-of-fold accuracy | Out-of-fold F1 |
+|---|---:|---:|
+| **Soft vote: tree + network** | **0.906** | **0.892** |
+| Network alone | 0.894 | 0.876 |
+| Hard vote: tree + network + Gaussian NB | 0.891 | 0.873 |
+| Tree alone | 0.890 | 0.873 |
+| Soft vote: tree + network + Gaussian NB | 0.891 | 0.872 |
+| Gaussian NB alone | 0.835 | 0.807 |
+
+The tree and the network disagree on 9.1% of passengers, and averaging their probabilities resolves many of those cases. Adding naive Bayes hurts, because it is right on only 49% of the disputed passengers.
+
+![Out-of-fold F1 by decision threshold.](../images/threshold.png)
 
 ## 6. Conclusions and recommendations
 
@@ -177,6 +260,31 @@ Permutation importance (the drop in validation F1 when one column is shuffled) s
 **Recommendations.** Test an in-flight Wi-Fi upgrade on some routes first, since the data shows association and not cause. Target crew training and cleanliness checks where those ratings are low. For leisure travellers, test expectation management and tailored offers, since few are satisfied however they rate the service. Do not write off disloyal business travellers, whose satisfaction rises clearly with their ratings. Use the predicted probability after each flight to flag likely-dissatisfied passengers for follow-up.
 
 **Limitations and next steps.** The sample over-represents business travellers and premium cabins. 14.6% of classes and 30% of leg-room ratings had to be imputed, and the headline scores come from one 80/20 split and seed. Next steps: gradient-boosted trees, SHAP explanations, nested cross-validation and business-cost-based threshold tuning.
+
+## 7. What was submitted, and what changed
+
+The course submission tuned every model for **accuracy**, on 7,195 training and 1,799 validation passengers:
+
+| Submitted model | Train accuracy | Validation accuracy | Validation F1 |
+|---|---:|---:|---:|
+| Decision tree, fully grown | 1.000 | 0.849 | |
+| Decision tree, tuned (entropy, depth 7, leaf 2, split 20) | 0.899 | 0.883 | 0.863 |
+| Neural network, default (100) | 0.950 | 0.885 | |
+| Neural network, tuned (128, 64; tanh; alpha 8.5e-5) | 0.905 | 0.884 | 0.866 |
+| Gaussian naive Bayes | 0.825 | 0.826 | |
+| Multinomial naive Bayes | 0.771 | 0.759 | |
+| **Final: soft vote of tree and network, threshold 0.5** | | **0.903** | **0.888** |
+
+A weighted score (validation accuracy and F1, minus the train-validation gap) ranked the network first among single models; averaging it with the tree did better still. The submission predicted 441 of the 1,000 test passengers as satisfied and scored F1 0.882 on the hidden labels. Its clustering used K-Means with K = 2 (72.5% agreement with the labels), chose K = 5, and compared it with a Gaussian mixture (silhouette 0.083 vs 0.022; Davies-Bouldin 2.41 vs 4.53).
+
+**What changed afterwards, and why the numbers differ:**
+
+- Models are tuned for F1, the metric the test set was graded on.
+- Bad values are imputed instead of dropping their rows, class is ordinal, and preparation is fitted inside each fold. This also changes the split, and with it every score.
+- The network search uses 5 folds instead of 3.
+- The combination and threshold are chosen on out-of-fold predictions.
+- The clustering features changed, and K = 6 now has the best Davies-Bouldin index.
+- New analyses: who is flying vs. how they rate, permutation importance and repeated cross-validation.
 
 ## References
 
